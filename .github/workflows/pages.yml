@@ -1,6 +1,7 @@
 name: pages
 
-# Publish every release's files to GitHub Pages at /snes9x/<tag>/.
+# Publish every release's files to GitHub Pages at /<core>/<tag>/
+# (/snes9x/<tag>/ and, from releases that have it, /fceumm/<tag>/).
 # Run by hand after a release (Actions tab > pages > Run workflow).
 # A Pages deployment replaces the whole site,
 # so the site is rebuilt from all releases each time.
@@ -20,8 +21,18 @@ jobs:
         run: |
           for tag in $(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 \
                          --exclude-drafts --json tagName --jq '.[].tagName'); do
-            gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "site/snes9x/$tag"
-            (cd "site/snes9x/$tag" && sha256sum -c SHA256SUMS)
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "release/$tag"
+            (cd "release/$tag" && sha256sum -c SHA256SUMS)
+            # A release's files are named after their core:
+            # <core>_core.*, LICENSE.<core>, and <core>-src.tar.gz.
+            for module in "release/$tag"/*_core.mjs; do
+              core="$(basename "$module" _core.mjs)"
+              mkdir -p "site/$core/$tag"
+              grep " ${core}_core\." "release/$tag/SHA256SUMS" > "site/$core/$tag/SHA256SUMS"
+              cp "release/$tag/${core}"_core.* "release/$tag/LICENSE.$core" "site/$core/$tag/"
+              if [ -e "release/$tag/$core-src.tar.gz" ]; then cp "release/$tag/$core-src.tar.gz" "site/$core/$tag/"; fi
+              (cd "site/$core/$tag" && sha256sum -c SHA256SUMS)
+            done
           done
           test -n "$(ls site/snes9x)"
       - uses: actions/upload-pages-artifact@v5

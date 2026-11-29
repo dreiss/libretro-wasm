@@ -22,58 +22,75 @@ by Emscripten. JavaScript drives it directly:
 Nothing is drawn or played for you:
 the caller decides what to do with frames and audio
 (show them on a canvas, encode them with WebCodecs, hash them, ...).
-Core options are left unset, so each keeps the core's default.
+Every core option keeps its default:
+the frontend reports the default value the core declares for each option.
 
 ## Cores
 
 This repository contains scripts to build and test some cores.
 
-| Core | Build | Pinned source |
-|------|-------|---------------|
-| snes9x | `cores/snes9x/build.sh` | [libretro/snes9x](https://github.com/libretro/snes9x) `5a40cd5` |
+| Core | System | Build | Pinned source |
+|------|--------|-------|---------------|
+| snes9x | SNES | `cores/snes9x/build.sh` | [libretro/snes9x](https://github.com/libretro/snes9x) `5a40cd5` |
+| fceumm | NES | `cores/fceumm/build.sh` | [libretro/libretro-fceumm](https://github.com/libretro/libretro-fceumm) `fb919fb` |
 
-Toolchain: Emscripten 6.0.11 (installed by the build script via emsdk).
+Toolchain: Emscripten 6.0.11 (installed by the build scripts via emsdk).
 
 ## Building
 
 ```
 cores/snes9x/build.sh            # writes dist/snes9x/
 node test/smoke.mjs dist/snes9x  # smoke test
+cores/fceumm/build.sh            # writes dist/fceumm/
+node test/smoke.mjs dist/fceumm
 ```
 
-`dist/snes9x/` then holds:
+`dist/<core>/` then holds:
 
 | File | |
 |------|-|
-| `snes9x_core.mjs` | ES module; its default export creates a module instance |
-| `snes9x_core.wasm` | the core and frontend |
-| `LICENSE.snes9x` | snes9x's license; it applies to the binaries |
-| `SHA256SUMS` | |
+| `<core>_core.mjs` | ES module; its default export creates a module instance |
+| `<core>_core.wasm` | the core and frontend |
+| `LICENSE.<core>` | the core's license; it applies to the binaries |
+| `fceumm-src.tar.gz` | (fceumm only) FCEUmm's source at the pinned commit |
+| `SHA256SUMS` | of the `.mjs` and `.wasm` |
 
-The smoke test assembles a small SNES test program
-(`test/rom_snes/test.s`, no game data) with `ca65` and `ld65`
+The smoke test assembles a small test program for the core's system
+(`test/rom_snes/test.s` or `test/rom_nes/test.s`, no game data)
+with `ca65` and `ld65`
 from [cc65](https://cc65.github.io/) (`apt install cc65`).
 Its memory, picture, and sound react to the joypad
 in simple, predictable ways,
 so the test checks that input, video, and audio really work,
 along with determinism and save states.
+Both programs behave alike:
+three buttons pick the color of the middle half of the screen
+(A, X, and Y on the SNES; A, Select, and Start on the NES),
+and B plays a tone of about 2 kHz, or 4 kHz with Up.
 
 The build is reproducible:
 rebuilding from a clean state, from a checkout at a different path,
 or on a different machine gives byte-identical files.
-Separate CI runs on different GitHub runners
+For snes9x,
+separate CI runs on different GitHub runners
 and a from-scratch build on an unrelated Linux x86-64 machine
 all produced the same `SHA256SUMS`.
+For fceumm,
+from-scratch builds at different paths on one machine have been checked,
+but not yet builds on different machines.
 Other host platforms (macOS, Windows, ARM) have not been checked.
 
-CI (`.github/workflows/build.yml`) builds and smoke-tests every push.
-A `v*` tag also publishes the `dist/snes9x` files as a GitHub release.
+CI (`.github/workflows/build.yml`) builds and smoke-tests every core on every push.
+A `v*` tag also publishes every core's files as one GitHub release,
+with one `SHA256SUMS` covering all of them.
 
 To put the releases on GitHub Pages,
 run the `pages` workflow by hand after a release
 (Actions tab > pages > Run workflow).
 It publishes every release's files at
-`https://dreiss.github.io/libretro-wasm/snes9x/<tag>/`.
+`https://dreiss.github.io/libretro-wasm/<core>/<tag>/`
+(for example `snes9x/v0.0.1/`),
+each core's directory with its own `SHA256SUMS`.
 Each release keeps its own path, so a published file never changes.
 GitHub Pages sends `Access-Control-Allow-Origin: *`,
 so the files can be loaded from any origin.
@@ -81,7 +98,7 @@ so the files can be loaded from any origin.
 ## Using it
 
 ```js
-import createCore from "./snes9x_core.mjs";
+import createCore from "./snes9x_core.mjs";   // or "./fceumm_core.mjs"
 import { LibretroCore, RetroPad, Memory } from "./frontend/libretro-core.js";
 
 const core = await LibretroCore.create(createCore);
@@ -106,15 +123,46 @@ The low-level functions
 (`fe_*` in `frontend/frontend.c`, listed in `frontend/exports.txt`)
 can also be called directly on the module.
 
+### Notes on the cores
+
+With its default options, fceumm:
+
+- maps the NES's A and B to RetroPad A and B.
+  RetroPad X and Y are FCEUmm's turbo buttons,
+  which are off by default, so they do nothing;
+- crops 8 lines at the top and bottom: frames are 256x224;
+- plays 48000 Hz audio, through high-pass filters
+  that take about 20 frames to settle when a sound stops;
+- has 2 KiB of `Memory.SYSTEM_RAM`,
+  and `Memory.SAVE_RAM` only for games with battery-backed RAM.
+
+The frontend gives every game the name `game`,
+so fceumm can't use its filename heuristic
+(tags like `(E)` or `(Europe)`) for the region of iNES 1.0 files.
+A PAL game runs as PAL only with an NES 2.0 header
+or an entry in FCEUmm's database; otherwise it runs as NTSC.
+
 ## Licenses
 
 This repository's own files are under the MIT license (see `LICENSE`).
 
 The cores keep their own licenses.
+Because each built `.wasm` contains its core,
+the core's terms apply to it
+even though the frontend code linked into it is MIT-licensed.
+
 snes9x's license permits non-commercial use and distribution,
 in source or binary form,
 provided its license and copyright notice accompany every copy;
 the build copies it to `LICENSE.snes9x` next to the binaries.
-Because the built `.wasm` contains snes9x,
-snes9x's terms apply to it
-even though the frontend code linked into it is MIT-licensed.
+
+FCEUmm is under the GNU General Public License, version 2,
+which the build copies to `LICENSE.fceumm`.
+Distributing the fceumm binaries means
+making their complete source available along with them:
+the build writes FCEUmm's source to `fceumm-src.tar.gz`,
+and the rest (the frontend and build script) is this repository
+at the commit the binaries were built from.
+Releases carry both:
+`fceumm-src.tar.gz` as a file, and this repository as the tag's source code.
+The MIT license of this repository's files is compatible with the GPL.

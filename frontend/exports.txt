@@ -2,6 +2,11 @@ _fe_init
 _fe_load
 _fe_run
 _fe_reset
+_fe_set_option
+_fe_option_count
+_fe_option_key
+_fe_option_values
+_fe_option_value
 _fe_frame
 _fe_frame_width
 _fe_frame_height

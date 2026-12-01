@@ -22,8 +22,8 @@ by Emscripten. JavaScript drives it directly:
 Nothing is drawn or played for you:
 the caller decides what to do with frames and audio
 (show them on a canvas, encode them with WebCodecs, hash them, ...).
-Every core option keeps its default:
-the frontend reports the default value the core declares for each option.
+Core options keep the defaults the core declares,
+unless you choose other values (see [Core options](#core-options)).
 
 ## Cores
 
@@ -123,15 +123,40 @@ The low-level functions
 (`fe_*` in `frontend/frontend.c`, listed in `frontend/exports.txt`)
 can also be called directly on the module.
 
+### Core options
+
+Each core declares its options, each with a list of allowed values.
+`core.options()` lists them:
+`{ key: { value, default, values } }`.
+Choose values when creating the core, so they apply when the game loads:
+
+```js
+const core = await LibretroCore.create(createCore, {
+  coreOptions: { fceumm_overscan_v_top: "0", fceumm_overscan_v_bottom: "0" },  // all 240 lines
+});
+```
+
+or during a game with `core.setOption(key, value)`,
+which the core picks up at the start of the next `run()`.
+Both throw for an option the core doesn't declare
+or a value the option doesn't list.
+Some options only take effect when a game loads
+(fceumm's `fceumm_ramstate`, for example).
+fceumm declares a game's dip switch options only once that game is loaded,
+so those can only be set with `setOption()`.
+
 ### Notes on the cores
 
 With its default options, fceumm:
 
 - maps the NES's A and B to RetroPad A and B.
   RetroPad X and Y are FCEUmm's turbo buttons,
-  which are off by default, so they do nothing;
-- crops 8 lines at the top and bottom: frames are 256x224;
-- plays 48000 Hz audio, through high-pass filters
+  which are off by default (`fceumm_turbo_enable`), so they do nothing;
+- crops 8 lines at the top and bottom: frames are 256x224
+  (`fceumm_overscan_v_top` and `fceumm_overscan_v_bottom` change that);
+- plays 48000 Hz audio
+  (`fceumm_sndrate_hint` also offers `32KHz`, `44KHz`, and `96KHz`),
+  through high-pass filters
   that take about 20 frames to settle when a sound stops;
 - has 2 KiB of `Memory.SYSTEM_RAM`,
   and `Memory.SAVE_RAM` only for games with battery-backed RAM.

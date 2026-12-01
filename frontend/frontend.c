@@ -7,8 +7,8 @@
  * One fe_run() is exactly one retro_run().
  * Input is a RetroPad joypad on port 0,
  * given as a bit mask of RETRO_DEVICE_ID_JOYPAD_* ids.
- * Every core option keeps its default:
- * the frontend reports the default each option declares.
+ * Core options keep the defaults the core declares,
+ * unless the caller chooses other values with fe_set_option().
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -28,34 +28,57 @@ static enum retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
 static int16_t audio[AUDIO_MAX];
 static size_t audio_n;                /* int16 values in audio[] from the last frame */
 
-/* Core options and their default values.
- * Cores declare their options with RETRO_ENVIRONMENT_SET_VARIABLES
- * when the frontend doesn't answer GET_CORE_OPTIONS_VERSION. */
+/* Core options. Cores declare them with RETRO_ENVIRONMENT_SET_VARIABLES
+ * (when the frontend doesn't answer GET_CORE_OPTIONS_VERSION),
+ * each with its values, the first being the default:
+ * "Description; default|other|...".
+ * A core may declare its options again (fceumm does, at load);
+ * values the caller chose are kept separately, so they survive that. */
 #define OPTIONS_MAX 1024
-static struct { char *key, *value; } options[OPTIONS_MAX];
+static struct { char *key, *values, *def; } options[OPTIONS_MAX];  /* values: "a|b|c" */
 static size_t options_n;
+static struct { char *key, *value; } chosen[OPTIONS_MAX];
+static size_t chosen_n;
+static bool options_updated;          /* for RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE */
 
-/* Each variable's value is "Description; default|other|...". */
 static void set_variables(const struct retro_variable *v) {
-  for (size_t i = 0; i < options_n; i++) { free(options[i].key); free(options[i].value); }
+  for (size_t i = 0; i < options_n; i++) {
+    free(options[i].key); free(options[i].values); free(options[i].def);
+  }
   options_n = 0;
   for (; v && v->key && options_n < OPTIONS_MAX; v++) {
     const char *d = v->value ? strstr(v->value, "; ") : NULL;
     if (!d) continue;
     d += 2;
-    char *key = strdup(v->key), *value = strndup(d, strcspn(d, "|"));
-    if (!key || !value) { free(key); free(value); continue; }
+    char *key = strdup(v->key), *values = strdup(d), *def = strndup(d, strcspn(d, "|"));
+    if (!key || !values || !def) { free(key); free(values); free(def); continue; }
     options[options_n].key = key;
-    options[options_n].value = value;
+    options[options_n].values = values;
+    options[options_n].def = def;
     options_n++;
   }
 }
 
-static const char *get_variable(const char *key) {
-  for (size_t i = 0; i < options_n; i++) if (!strcmp(options[i].key, key)) return options[i].value;
-  return NULL;
+static int find_option(const char *key) {
+  for (size_t i = 0; i < options_n; i++) if (!strcmp(options[i].key, key)) return (int)i;
+  return -1;
 }
 
+/* The value of declared option i: the caller's choice, or the default. */
+static const char *option_value(size_t i) {
+  for (size_t j = 0; j < chosen_n; j++) if (!strcmp(chosen[j].key, options[i].key)) return chosen[j].value;
+  return options[i].def;
+}
+
+static bool is_value_of(const char *values, const char *value) {
+  size_t n = strlen(value);
+  for (const char *p = values;; p++) {
+    size_t len = strcspn(p, "|");
+    if (len == n && !strncmp(p, value, n)) return true;
+    p += len;
+    if (!*p) return false;
+  }
+}
 /* The game being loaded, for RETRO_ENVIRONMENT_GET_GAME_INFO_EXT
  * (only answered during retro_load_game). It has no file:
  * the path "game" is only a name. */
@@ -82,7 +105,8 @@ static bool env_cb(unsigned cmd, void *data) {
     return true;
   case RETRO_ENVIRONMENT_GET_VARIABLE: {
     struct retro_variable *v = data;
-    v->value = get_variable(v->key);
+    int i = find_option(v->key);
+    v->value = i < 0 ? NULL : option_value(i);
     return v->value != NULL;
   }
   case RETRO_ENVIRONMENT_GET_GAME_INFO_EXT:
@@ -90,7 +114,15 @@ static bool env_cb(unsigned cmd, void *data) {
     *(const struct retro_game_info_ext **)data = &game_ext;
     return true;
   case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-    *(bool *)data = false;
+    *(bool *)data = options_updated;
+    options_updated = false;
+    return true;
+  /* A core reports new timing or a new frame size
+   * (after an option changes). There is nothing to set up:
+   * fe_fps() and fe_sample_rate() ask the core each time,
+   * and each frame comes with its own size. */
+  case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+  case RETRO_ENVIRONMENT_SET_GEOMETRY:
     return true;
   default:
     return false;
@@ -151,6 +183,36 @@ EMSCRIPTEN_KEEPALIVE void fe_run(unsigned b) {
 }
 
 EMSCRIPTEN_KEEPALIVE void fe_reset(void) { retro_reset(); }
+
+/* Choose a value for a core option the core has declared.
+ * Returns 0 (and changes nothing) for an undeclared option,
+ * or a value the option doesn't list. Cores read options when a game
+ * loads, and during a game when told they changed (GET_VARIABLE_UPDATE),
+ * so a value chosen during a game applies from the next fe_run(). */
+EMSCRIPTEN_KEEPALIVE int fe_set_option(const char *key, const char *value) {
+  int i = find_option(key);
+  if (i < 0 || !is_value_of(options[i].values, value)) return 0;
+  size_t j = 0;
+  while (j < chosen_n && strcmp(chosen[j].key, key)) j++;
+  if (j == OPTIONS_MAX) return 0;
+  char *v = strdup(value);
+  if (!v) return 0;
+  if (j == chosen_n) {
+    if (!(chosen[j].key = strdup(key))) { free(v); return 0; }
+    chosen_n++;
+  } else {
+    free(chosen[j].value);
+  }
+  chosen[j].value = v;
+  options_updated = true;
+  return 1;
+}
+/* The declared options: key, values ("a|b|c", the first being the default),
+ * and current value. */
+EMSCRIPTEN_KEEPALIVE unsigned fe_option_count(void) { return options_n; }
+EMSCRIPTEN_KEEPALIVE const char *fe_option_key(unsigned i) { return i < options_n ? options[i].key : NULL; }
+EMSCRIPTEN_KEEPALIVE const char *fe_option_values(unsigned i) { return i < options_n ? options[i].values : NULL; }
+EMSCRIPTEN_KEEPALIVE const char *fe_option_value(unsigned i) { return i < options_n ? option_value(i) : NULL; }
 EMSCRIPTEN_KEEPALIVE const void *fe_frame(void) { return frame; }
 EMSCRIPTEN_KEEPALIVE unsigned fe_frame_width(void) { return frame_w; }
 EMSCRIPTEN_KEEPALIVE unsigned fe_frame_height(void) { return frame_h; }

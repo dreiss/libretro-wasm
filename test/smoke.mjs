@@ -8,6 +8,7 @@
 // in the same simple, predictable ways on every system (see test.s).
 // Then checks the API, that the program's memory, video, and audio
 // respond to input exactly as expected,
+// that core options can be set, before a game and during one,
 // that two fresh instances agree byte for byte,
 // and that a save state restores exactly.
 import { execFileSync } from "node:child_process";
@@ -43,6 +44,7 @@ function assemble(dir, cfg, ext) {
 // `expected(buttons)` is what the program shows for given RetroPad buttons:
 // its joypad bits, the color (RGB) of the middle half of each line,
 // and the frequency of its tone (0 for none).
+// `options` are core options that change the frame's `height`.
 const systems = {
   snes: {
     rom() {
@@ -80,6 +82,8 @@ const systems = {
     // carried from frame to frame when it resamples audio to 32040 Hz,
     // so the first frame after loading one can have one sample more or less.
     stateSkipsAudio: 1,
+    // Crop 16 lines at the top and bottom, not 8.
+    options: { options: { snes9x_overscan: "16_pixels" }, height: 208 },
   },
   nes: {
     rom: () => assemble("rom_nes", "nrom.cfg", "nes"),
@@ -119,6 +123,8 @@ const systems = {
     // it must be exactly 0.
     silence: { slew: 16, exactFrom: 30 },
     stateSkipsAudio: 0,
+    // Crop nothing: all 240 lines.
+    options: { options: { fceumm_overscan_v_top: "0", fceumm_overscan_v_bottom: "0" }, height: 240 },
   },
 };
 const coreSystems = { snes9x: "snes", fceumm: "nes" };
@@ -137,8 +143,8 @@ const kib = (n) => `${n / 1024} KiB`;
 const rom = sys.rom();
 check(rom.length === sys.romSize, `test ROM assembled (${rom.length} bytes)`);
 
-async function boot() {
-  const core = await LibretroCore.create(createCore);
+async function boot(coreOptions = {}) {
+  const core = await LibretroCore.create(createCore, { coreOptions });
   core.load(rom);
   core.memory(Memory.SYSTEM_RAM).fill(0);
   return core;
@@ -243,6 +249,30 @@ for (const { buttons, frames: n } of steps) {
         `${name}: joypad $${want.joy.toString(16).padStart(sys.joyDigits, "0")}, color (${want.color.join(",")}), ${sound}` +
         (problems.size ? `: ${[...problems].join("; ")}` : ""));
 }
+
+// --- Core options ---
+// Before the game loads, and during the game (from the next frame).
+const { options: opts, height } = sys.options;
+const listed = a.options();
+check(Object.keys(opts).every((k) => listed[k] && listed[k].value === listed[k].default && listed[k].values.includes(opts[k])),
+      `options() lists ${Object.keys(opts).join(", ")} at ${Object.keys(opts).length > 1 ? "their defaults" : "its default"}`);
+const throws = (f) => { try { f(); return false; } catch { return true; } };
+const [key] = Object.keys(opts);
+check(throws(() => a.setOption("no_such_option", "x")) && throws(() => a.setOption(key, "no such value")) &&
+      a.options()[key].value === listed[key].default,
+      "setOption() rejects an undeclared option and an unlisted value");
+function shows(core, h, what) {
+  core.run(C0);
+  const f = core.frameRGBA(), bad = f.height === h ? frameIs(f, sys.expected(C0).color) : `height ${f.height}`;
+  check(!bad, `${what}: frame ${f.width}x${h}` + (bad ? `: ${bad}` : ""));
+}
+const o = await boot(opts);
+for (let i = 0; i < 20; i++) o.run(0);
+shows(o, height, `options set before the game (${JSON.stringify(opts)})`);
+for (const [k, v] of Object.entries(opts)) a.setOption(k, v);
+shows(a, height, "the same options set during the game");
+for (const k of Object.keys(opts)) a.setOption(k, listed[k].default);
+shows(a, sys.height, "back to the defaults");
 
 // --- Determinism and save states ---
 async function scripted() {

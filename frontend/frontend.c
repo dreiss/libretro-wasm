@@ -7,10 +7,12 @@
  * One fe_run() is exactly one retro_run().
  * Input is a RetroPad joypad on port 0,
  * given as a bit mask of RETRO_DEVICE_ID_JOYPAD_* ids.
- * Core options are left unset, so every option keeps the core's default.
+ * Every core option keeps its default:
+ * the frontend reports the default each option declares.
  */
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <emscripten/emscripten.h>
@@ -25,6 +27,34 @@ static enum retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
 #define AUDIO_MAX (2 * 8192)          /* int16 values (stereo pairs) kept per frame */
 static int16_t audio[AUDIO_MAX];
 static size_t audio_n;                /* int16 values in audio[] from the last frame */
+
+/* Core options and their default values.
+ * Cores declare their options with RETRO_ENVIRONMENT_SET_VARIABLES
+ * when the frontend doesn't answer GET_CORE_OPTIONS_VERSION. */
+#define OPTIONS_MAX 1024
+static struct { char *key, *value; } options[OPTIONS_MAX];
+static size_t options_n;
+
+/* Each variable's value is "Description; default|other|...". */
+static void set_variables(const struct retro_variable *v) {
+  for (size_t i = 0; i < options_n; i++) { free(options[i].key); free(options[i].value); }
+  options_n = 0;
+  for (; v && v->key && options_n < OPTIONS_MAX; v++) {
+    const char *d = v->value ? strstr(v->value, "; ") : NULL;
+    if (!d) continue;
+    d += 2;
+    char *key = strdup(v->key), *value = strndup(d, strcspn(d, "|"));
+    if (!key || !value) { free(key); free(value); continue; }
+    options[options_n].key = key;
+    options[options_n].value = value;
+    options_n++;
+  }
+}
+
+static const char *get_variable(const char *key) {
+  for (size_t i = 0; i < options_n; i++) if (!strcmp(options[i].key, key)) return options[i].value;
+  return NULL;
+}
 
 static bool env_cb(unsigned cmd, void *data) {
   switch (cmd) {
@@ -41,9 +71,14 @@ static bool env_cb(unsigned cmd, void *data) {
   case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
     *(const char **)data = ".";
     return true;
-  case RETRO_ENVIRONMENT_GET_VARIABLE:
-    ((struct retro_variable *)data)->value = NULL;  /* core option defaults */
-    return false;
+  case RETRO_ENVIRONMENT_SET_VARIABLES:
+    set_variables(data);
+    return true;
+  case RETRO_ENVIRONMENT_GET_VARIABLE: {
+    struct retro_variable *v = data;
+    v->value = get_variable(v->key);
+    return v->value != NULL;
+  }
   case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
     *(bool *)data = false;
     return true;

@@ -22,7 +22,8 @@ by Emscripten. JavaScript drives it directly:
 Nothing is drawn or played for you:
 the caller decides what to do with frames and audio
 (show them on a canvas, encode them with WebCodecs, hash them, ...).
-Core options are left unset, so each keeps the core's default.
+Every core option keeps its default:
+the frontend reports the default value the core declares for each option.
 
 ## Cores
 

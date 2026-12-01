@@ -56,6 +56,12 @@ static const char *get_variable(const char *key) {
   return NULL;
 }
 
+/* The game being loaded, for RETRO_ENVIRONMENT_GET_GAME_INFO_EXT
+ * (only answered during retro_load_game). It has no file:
+ * the path "game" is only a name. */
+static struct retro_game_info_ext game_ext;
+static bool loading;
+
 static bool env_cb(unsigned cmd, void *data) {
   switch (cmd) {
   case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
@@ -79,6 +85,10 @@ static bool env_cb(unsigned cmd, void *data) {
     v->value = get_variable(v->key);
     return v->value != NULL;
   }
+  case RETRO_ENVIRONMENT_GET_GAME_INFO_EXT:
+    if (!loading) return false;
+    *(const struct retro_game_info_ext **)data = &game_ext;
+    return true;
   case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
     *(bool *)data = false;
     return true;
@@ -122,7 +132,13 @@ EMSCRIPTEN_KEEPALIVE int fe_init(void) {
 /* `rom` must stay allocated while the game runs (cores may keep pointers). */
 EMSCRIPTEN_KEEPALIVE int fe_load(const void *rom, size_t size) {
   struct retro_game_info info = { "game", rom, size, NULL };
-  if (!retro_load_game(&info)) return 0;
+  game_ext = (struct retro_game_info_ext){
+    .full_path = "game", .dir = ".", .name = "game", .ext = "", .data = rom, .size = size,
+  };
+  loading = true;
+  bool ok = retro_load_game(&info);
+  loading = false;
+  if (!ok) return 0;
   retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
   return 1;
 }

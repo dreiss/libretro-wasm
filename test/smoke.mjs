@@ -1,11 +1,11 @@
 // Smoke test for a built core: node test/smoke.mjs dist/<core>
-// (dist/snes9x).
+// (dist/snes9x or dist/fceumm).
 //
 // Assembles a small test program for the core's system
-// (test/rom_snes/test.s, no game data)
+// (test/rom_snes/test.s or test/rom_nes/test.s, no game data)
 // with ca65 and ld65 (from cc65).
 // Its memory, picture, and sound react to the joypad
-// in simple, predictable ways (see test.s).
+// in the same simple, predictable ways on every system (see test.s).
 // Then checks the API, that the program's memory, video, and audio
 // respond to input exactly as expected,
 // that two fresh instances agree byte for byte,
@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { LibretroCore, Memory, RetroPad } from "../frontend/libretro-core.js";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
-const { A, B, X, Y, UP } = RetroPad;
+const { A, B, X, Y, SELECT, START, UP } = RetroPad;
 
 // Assembles test/<dir>/test.s with test/<dir>/<cfg>.
 function assemble(dir, cfg, ext) {
@@ -73,14 +73,55 @@ const systems = {
       return { joy, color, tone };
     },
     minPeak: 4000,
+    // The sound stops within the frame after B is released.
+    silence: { slew: 0, exactFrom: 2 },
     // How many frames' audio after loading a save state is not compared.
     // snes9x's save states leave out the fraction of a sample
     // carried from frame to frame when it resamples audio to 32040 Hz,
     // so the first frame after loading one can have one sample more or less.
     stateSkipsAudio: 1,
   },
+  nes: {
+    rom: () => assemble("rom_nes", "nrom.cfg", "nes"),
+    romSize: 16 + 0x4000 + 0x2000,   // iNES header, PRG ROM, CHR ROM
+    ramSize: 0x800,
+    fps: 60.0998,                 // NTSC
+    // 240 lines, less the 8 at the top and bottom that FCEUmm crops by default.
+    width: 256, height: 224,
+    // The first four frames are spent starting up
+    // (mostly waiting for the PPU to warm up), before frame interrupts are on.
+    startupFrames: 4,
+    joy: (ram) => ram[0x10],
+    joyDigits: 2,
+    colorButtons: [A, SELECT, START],
+    expected(buttons) {
+      // The joypad byte the NES reads ($4016), first bit highest: A B Select Start Up Down Left Right
+      const order = ["A", "B", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT"];
+      let joy = 0;
+      order.forEach((name, i) => { if (buttons & RetroPad[name]) joy |= 0x80 >> i; });
+      // Palette entries $0F, $16, $1A, $28, $12, $14, $1C, and $30
+      // (black, red, green, yellow, blue, magenta, cyan, white)
+      // for A (1), Select (2), and Start (4),
+      // in FCEUmm's default palette (src/palettes/palettes.h).
+      const colors = [[0, 0, 0], [219, 40, 0], [0, 170, 0], [243, 190, 60],
+                      [32, 56, 239], [190, 0, 190], [0, 130, 138], [255, 255, 255]];
+      const color = colors[(buttons & A ? 1 : 0) | (buttons & SELECT ? 2 : 0) | (buttons & START ? 4 : 0)];
+      // Pulse wave: 16 steps of (period + 1) cycles of the 1.789773 MHz CPU.
+      const tone = buttons & B ? 236.25e6 / 11 / 12 / (16 * (buttons & UP ? 28 : 56)) : 0;
+      return { joy, color, tone };
+    },
+    minPeak: 2000,
+    // FCEUmm's high-pass filters leave an offset after B is released
+    // that dies away over about 20 frames.
+    // From the second frame after the release, the output may only drift
+    // (by at most `slew` from one sample to the next), with no tone,
+    // and from the frame `exactFrom` frames after the release
+    // it must be exactly 0.
+    silence: { slew: 16, exactFrom: 30 },
+    stateSkipsAudio: 0,
+  },
 };
-const coreSystems = { snes9x: "snes" };
+const coreSystems = { snes9x: "snes", fceumm: "nes" };
 
 const dist = process.argv[2] || "dist/snes9x";
 const coreFile = fs.readdirSync(dist).find((f) => f.endsWith("_core.mjs"));
@@ -117,14 +158,20 @@ function frameIs(f, color) {
 }
 
 // The frequency of a tone, from the first and last rising zero crossings
-// of the left channel, and whether both channels are identical.
+// of the left channel, whether both channels are identical,
+// the peak level, and the slew (the most the left channel changes
+// from one sample to the next).
 function measure(audio, sampleRate) {
   const rising = [];
-  for (let i = 2; i < audio.length; i += 2) if (audio[i - 2] < 0 && audio[i] >= 0) rising.push(i / 2);
+  let slew = 0;
+  for (let i = 2; i < audio.length; i += 2) {
+    if (audio[i - 2] < 0 && audio[i] >= 0) rising.push(i / 2);
+    slew = Math.max(slew, Math.abs(audio[i] - audio[i - 2]));
+  }
   let same = true;
   for (let i = 0; i < audio.length; i += 2) if (audio[i] !== audio[i + 1]) same = false;
   const hz = rising.length > 2 ? (rising.length - 1) * sampleRate / (rising.at(-1) - rising[0]) : 0;
-  return { hz, same, peak: audio.reduce((m, s) => Math.max(m, Math.abs(s)), 0) };
+  return { hz, same, slew, peak: audio.reduce((m, s) => Math.max(m, Math.abs(s)), 0) };
 }
 
 // --- The API, with no input ---
@@ -146,7 +193,8 @@ check(word(0x12) === counted, `the test program counted ${counted} frames (RAM $
 // Memory and video follow the input in the same frame.
 // The tone starts in the frame B is pressed,
 // but is only measured from the second frame (the first is partial),
-// and it fades out over the frame after B is released.
+// and it fades out over the frame after B is released
+// (and, on some systems, a while longer: see `silence`).
 const [C0, C1, C2] = sys.colorButtons;
 const steps = [
   { buttons: 0, frames: 2 },
@@ -160,6 +208,7 @@ const steps = [
   { buttons: 0, frames: 3 },
   { buttons: B, frames: 3 },
   { buttons: UP, frames: 3 },
+  { buttons: 0, frames: sys.silence.exactFrom },
 ];
 let frames = word(0x12), presses = word(0x14), prev = 0, sinceRelease = 99;
 for (const { buttons, frames: n } of steps) {
@@ -183,8 +232,10 @@ for (const { buttons, frames: n } of steps) {
       if (Math.abs(m.hz - want.tone) > want.tone * 0.03) problems.add(`tone ${m.hz.toFixed(0)} Hz, not ${want.tone.toFixed(0)}`);
       if (m.peak < sys.minPeak) problems.add(`tone peak ${m.peak}`);
       if (!m.same) problems.add("left and right channels differ");
-    } else if (!want.tone && sinceRelease >= 2 && m.peak !== 0) {
+    } else if (!want.tone && sinceRelease >= sys.silence.exactFrom && m.peak !== 0) {
       problems.add(`sound (peak ${m.peak}) with B up`);
+    } else if (!want.tone && sinceRelease >= 2 && m.slew > sys.silence.slew) {
+      problems.add(`sound (changing by up to ${m.slew} per sample) with B up`);
     }
   }
   const sound = tones.length ? `${(tones.reduce((s, t) => s + t, 0) / tones.length).toFixed(0)} Hz tone` : "silent";

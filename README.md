@@ -80,14 +80,17 @@ from-scratch builds at different paths on one machine have been checked,
 but not yet builds on different machines.
 Other host platforms (macOS, Windows, ARM) have not been checked.
 
-CI (`.github/workflows/build.yml`) builds and smoke-tests every push.
-A `v*` tag also publishes the `dist/snes9x` files as a GitHub release.
+CI (`.github/workflows/build.yml`) builds and smoke-tests every core on every push.
+A `v*` tag also publishes every core's files as one GitHub release,
+with one `SHA256SUMS` covering all of them.
 
 To put the releases on GitHub Pages,
 run the `pages` workflow by hand after a release
 (Actions tab > pages > Run workflow).
 It publishes every release's files at
-`https://dreiss.github.io/libretro-wasm/snes9x/<tag>/`.
+`https://dreiss.github.io/libretro-wasm/<core>/<tag>/`
+(for example `snes9x/v0.0.1/`),
+each core's directory with its own `SHA256SUMS`.
 Each release keeps its own path, so a published file never changes.
 GitHub Pages sends `Access-Control-Allow-Origin: *`,
 so the files can be loaded from any origin.
@@ -160,4 +163,6 @@ making their complete source available along with them:
 the build writes FCEUmm's source to `fceumm-src.tar.gz`,
 and the rest (the frontend and build script) is this repository
 at the commit the binaries were built from.
+Releases carry both:
+`fceumm-src.tar.gz` as a file, and this repository as the tag's source code.
 The MIT license of this repository's files is compatible with the GPL.

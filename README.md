@@ -39,11 +39,11 @@ Toolchain: Emscripten 6.0.11 (installed by the build scripts via emsdk).
 ## Building
 
 ```
-cores/snes9x/build.sh            # writes dist/snes9x/
-node test/smoke.mjs dist/snes9x  # smoke test
-cores/fceumm/build.sh            # writes dist/fceumm/
-node test/smoke.mjs dist/fceumm
+just build snes9x   # writes dist/snes9x/ (likewise fceumm)
+just test snes9x    # smoke test
 ```
+
+These are [just](https://just.systems/) recipes; `just` lists them all.
 
 `dist/<core>/` then holds:
 
@@ -80,7 +80,7 @@ from-scratch builds at different paths on one machine have been checked,
 but not yet builds on different machines.
 Other host platforms (macOS, Windows, ARM) have not been checked.
 
-CI (`.github/workflows/build.yml`) builds and smoke-tests every core on every push.
+CI (`.github/workflows/build.yml`) builds and smoke-tests every core, and checks formatting and lint, on every push.
 A `v*` tag also publishes every core's files as one GitHub release,
 with one `SHA256SUMS` covering all of them.
 
@@ -94,6 +94,14 @@ each core's directory with its own `SHA256SUMS`.
 Each release keeps its own path, so a published file never changes.
 GitHub Pages sends `Access-Control-Allow-Origin: *`,
 so the files can be loaded from any origin.
+
+## Formatting and linting
+
+```
+just install-js   # once, and again when package-lock.json changes
+just fmt          # format the C and JavaScript
+just check        # check formatting and lint (clang-tidy needs a core built first)
+```
 
 ## Using it
 

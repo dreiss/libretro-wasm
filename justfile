@@ -22,6 +22,10 @@ build core:
 test core:
     node test/smoke.mjs dist/{{core}}
 
+# Test a core's loader in Chromium (after `just install-js` and `npx playwright install chromium`).
+test-browser core:
+    node test/browser.mjs dist/{{core}}
+
 # Build and test every core.
 build-test-all:
     for core in {{cores}}; do just build "$core" && just test "$core"; done

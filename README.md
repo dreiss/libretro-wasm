@@ -41,9 +41,11 @@ Toolchain: Emscripten 6.0.11 (installed by the build scripts via emsdk).
 ```
 just build snes9x   # writes dist/snes9x/ (likewise fceumm)
 just test snes9x    # smoke test
+just test-browser snes9x   # the loader's checks, in Chromium
 ```
 
 These are [just](https://just.systems/) recipes; `just` lists them all.
+`test-browser` needs `just install-js` and `npx playwright install chromium` first.
 
 `dist/<core>/` then holds:
 

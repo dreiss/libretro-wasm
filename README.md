@@ -41,9 +41,11 @@ Toolchain: Emscripten 6.0.11 (installed by the build scripts via emsdk).
 ```
 just build snes9x   # writes dist/snes9x/ (likewise fceumm)
 just test snes9x    # smoke test
+just test-browser snes9x   # the loader's checks, in Chromium
 ```
 
 These are [just](https://just.systems/) recipes; `just` lists them all.
+`test-browser` needs `just install-js` and `npx playwright install chromium` first.
 
 `dist/<core>/` then holds:
 
@@ -53,7 +55,9 @@ These are [just](https://just.systems/) recipes; `just` lists them all.
 | `<core>_core.wasm` | the core and frontend |
 | `LICENSE.<core>` | the core's license; it applies to the binaries |
 | `fceumm-src.tar.gz` | (fceumm only) FCEUmm's source at the pinned commit |
-| `SHA256SUMS` | of the `.mjs` and `.wasm` |
+| `libretro-core.js` | the JavaScript wrapper (a copy of `frontend/libretro-core.js`) |
+| `LICENSE` | this repository's license, for the wrapper and the frontend |
+| `SHA256SUMS` | of the `.mjs`, `.wasm`, and `libretro-core.js` |
 
 The smoke test assembles a small test program for the core's system
 (`test/rom_snes/test.s` or `test/rom_nes/test.s`, no game data)
@@ -88,9 +92,12 @@ To put the releases on GitHub Pages,
 run the `pages` workflow by hand after a release
 (Actions tab > pages > Run workflow).
 It publishes every release's files at
-`https://dreiss.github.io/libretro-wasm/<core>/<tag>/`
-(for example `snes9x/v0.0.1/`),
-each core's directory with its own `SHA256SUMS`.
+`https://dreiss.github.io/libretro-wasm/<tag>/`
+(for example `v0.2.0/`):
+`libretro-core.js` and `LICENSE` there,
+and each core's files in `<core>/` below it,
+each directory with its own `SHA256SUMS`.
+(v0.0.1, first published at `snes9x/v0.0.1/`, is now at `v0.0.1/snes9x/`.)
 Each release keeps its own path, so a published file never changes.
 GitHub Pages sends `Access-Control-Allow-Origin: *`,
 so the files can be loaded from any origin.
@@ -106,8 +113,9 @@ just check        # check formatting and lint (clang-tidy needs a core built fir
 ## Using it
 
 ```js
-import createCore from "./snes9x_core.mjs";   // or "./fceumm_core.mjs"
-import { LibretroCore, RetroPad, Memory } from "./frontend/libretro-core.js";
+// Paths within a release's directory on Pages (https://dreiss.github.io/libretro-wasm/<tag>/).
+import createCore from "./snes9x/snes9x_core.mjs";   // or "./fceumm/fceumm_core.mjs"
+import { LibretroCore, RetroPad, Memory } from "./libretro-core.js";
 
 const core = await LibretroCore.create(createCore);
 core.load(romBytes);                     // Uint8Array
@@ -118,11 +126,21 @@ const wram = core.memory(Memory.SYSTEM_RAM);
 const state = core.serialize();
 ```
 
+Use the `libretro-core.js` from the same release as the core:
+it calls the module's `fe_*` functions,
+which can change from one release to the next.
+
 To serve the module from another origin, the host must send CORS headers
 (`Access-Control-Allow-Origin`).
-To check the files before running them, fetch both, verify their hashes,
-and pass the `.wasm` bytes in:
-`LibretroCore.create(createCore, { wasmBinary })`.
+
+The `.mjs` has its `.wasm`'s SHA-256 built in,
+and refuses to run any other `.wasm`,
+so pinning the `.mjs` (for example, by its hash) pins the `.wasm` too.
+The check needs `crypto.subtle`,
+which browsers only provide to secure contexts (HTTPS or localhost pages);
+without it, the module won't load.
+Passing your own `instantiateWasm` option skips the check,
+leaving the bytes to you.
 Emscripten's loader resolves paths against `import.meta.url`,
 so if you import the `.mjs` from a `blob:` URL,
 replace `import.meta.url` in its text with its real URL first.
@@ -152,7 +170,8 @@ or an entry in FCEUmm's database; otherwise it runs as NTSC.
 
 ## Licenses
 
-This repository's own files are under the MIT license (see `LICENSE`).
+This repository's own files are under the MIT license (see `LICENSE`),
+which releases include for the wrapper and the frontend.
 
 The cores keep their own licenses.
 Because each built `.wasm` contains its core,

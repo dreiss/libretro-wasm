@@ -10,7 +10,8 @@
 # which must accompany any distribution of the binaries),
 # fceumm-src.tar.gz (FCEUmm's source at the pinned commit,
 # to go with the binaries as the GPL asks),
-# and SHA256SUMS (of the binaries). Tools and sources are cached in build/
+# libretro-core.js and LICENSE (the JavaScript wrapper and its license),
+# and SHA256SUMS (of the binaries and the wrapper). Tools and sources are cached in build/
 # (override with LIBRETRO_WASM_CACHE).
 set -euo pipefail
 
@@ -46,8 +47,9 @@ emcc -O3 "$C/frontend-fceumm.o" "$C/fceumm_core.o" \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createCore \
   -sENVIRONMENT=web,node -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0 \
   -sEXPORTED_FUNCTIONS="$EXPORTS" -sEXPORTED_RUNTIME_METHODS='["HEAPU8"]' \
+  --pre-js "$ROOT/frontend/check-wasm.js" \
   -o "$DIST/fceumm_core.mjs"
 cp "$C/fceumm/Copying" "$DIST/LICENSE.fceumm"
 git -C "$C/fceumm" archive --format=tar.gz --prefix="fceumm-${FCEUMM_COMMIT:0:7}/" \
   -o "$DIST/fceumm-src.tar.gz" "$FCEUMM_COMMIT"
-(cd "$DIST" && sha256sum fceumm_core.mjs fceumm_core.wasm > SHA256SUMS && cat SHA256SUMS)
+"$ROOT/frontend/finish-dist.sh" "$DIST" fceumm

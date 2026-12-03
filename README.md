@@ -90,9 +90,12 @@ To put the releases on GitHub Pages,
 run the `pages` workflow by hand after a release
 (Actions tab > pages > Run workflow).
 It publishes every release's files at
-`https://dreiss.github.io/libretro-wasm/<core>/<tag>/`
-(for example `snes9x/v0.0.1/`),
-each core's directory with its own `SHA256SUMS`.
+`https://dreiss.github.io/libretro-wasm/<tag>/`
+(for example `v0.2.0/`):
+`libretro-core.js` and `LICENSE` there,
+and each core's files in `<core>/` below it,
+each directory with its own `SHA256SUMS`.
+(v0.0.1, first published at `snes9x/v0.0.1/`, is now at `v0.0.1/snes9x/`.)
 Each release keeps its own path, so a published file never changes.
 GitHub Pages sends `Access-Control-Allow-Origin: *`,
 so the files can be loaded from any origin.
@@ -108,7 +111,8 @@ just check        # check formatting and lint (clang-tidy needs a core built fir
 ## Using it
 
 ```js
-import createCore from "./snes9x_core.mjs";   // or "./fceumm_core.mjs"
+// Paths within a release's directory on Pages (https://dreiss.github.io/libretro-wasm/<tag>/).
+import createCore from "./snes9x/snes9x_core.mjs";   // or "./fceumm/fceumm_core.mjs"
 import { LibretroCore, RetroPad, Memory } from "./libretro-core.js";
 
 const core = await LibretroCore.create(createCore);
@@ -120,7 +124,7 @@ const wram = core.memory(Memory.SYSTEM_RAM);
 const state = core.serialize();
 ```
 
-Use the `libretro-core.js` published with the core:
+Use the `libretro-core.js` from the same release as the core:
 it calls the module's `fe_*` functions,
 which can change from one release to the next.
 

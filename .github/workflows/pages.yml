@@ -1,7 +1,10 @@
 name: pages
 
-# Publish every release's files to GitHub Pages at /<core>/<tag>/
-# (/snes9x/<tag>/ and, from releases that have it, /fceumm/<tag>/).
+# Publish every release's files to GitHub Pages at /<tag>/:
+# each core's files in /<tag>/<core>/,
+# and the files the cores share (libretro-core.js and LICENSE,
+# in releases that have them) in /<tag>/ itself.
+# Each directory's SHA256SUMS covers the files in it.
 # Run by hand after a release (Actions tab > pages > Run workflow).
 # A Pages deployment replaces the whole site,
 # so the site is rebuilt from all releases each time.
@@ -23,18 +26,24 @@ jobs:
                          --exclude-drafts --json tagName --jq '.[].tagName'); do
             gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "release/$tag"
             (cd "release/$tag" && sha256sum -c SHA256SUMS)
-            # A release's files are named after their core:
+            mkdir -p "site/$tag"
+            if [ -e "release/$tag/libretro-core.js" ]; then
+              cp "release/$tag/libretro-core.js" "release/$tag/LICENSE" "site/$tag/"
+              grep -E "  libretro-core\.js\$" "release/$tag/SHA256SUMS" > "site/$tag/SHA256SUMS"
+              (cd "site/$tag" && sha256sum -c SHA256SUMS)
+            fi
+            # The rest of a release's files are named after their core:
             # <core>_core.*, LICENSE.<core>, and <core>-src.tar.gz.
             for module in "release/$tag"/*_core.mjs; do
               core="$(basename "$module" _core.mjs)"
-              mkdir -p "site/$core/$tag"
-              grep " ${core}_core\." "release/$tag/SHA256SUMS" > "site/$core/$tag/SHA256SUMS"
-              cp "release/$tag/${core}"_core.* "release/$tag/LICENSE.$core" "site/$core/$tag/"
-              if [ -e "release/$tag/$core-src.tar.gz" ]; then cp "release/$tag/$core-src.tar.gz" "site/$core/$tag/"; fi
-              (cd "site/$core/$tag" && sha256sum -c SHA256SUMS)
+              mkdir -p "site/$tag/$core"
+              grep -E "  ${core}_core\.[a-z]+\$" "release/$tag/SHA256SUMS" > "site/$tag/$core/SHA256SUMS"
+              cp "release/$tag/${core}"_core.* "release/$tag/LICENSE.$core" "site/$tag/$core/"
+              if [ -e "release/$tag/$core-src.tar.gz" ]; then cp "release/$tag/$core-src.tar.gz" "site/$tag/$core/"; fi
+              (cd "site/$tag/$core" && sha256sum -c SHA256SUMS)
             done
           done
-          test -n "$(ls site/snes9x)"
+          test -n "$(ls site)"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

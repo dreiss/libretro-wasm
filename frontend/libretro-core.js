@@ -1,7 +1,7 @@
 // Wrapper around a core built with frontend/frontend.c.
 //
 //   import createCore from "./snes9x_core.mjs";
-//   const core = await LibretroCore.create(createCore, { wasmBinary });
+//   const core = await LibretroCore.create(createCore);
 //   core.load(romBytes);
 //   core.run(RetroPad.A | RetroPad.RIGHT);   // one frame
 //   core.frameRGBA(); core.audio(); core.memory(Memory.SYSTEM_RAM);
@@ -33,8 +33,8 @@ const PIXEL_XRGB8888 = 1;
 export class LibretroCore {
   /**
    * `factory` is the module's default export;
-   * `options` go to Emscripten
-   * (e.g. { wasmBinary } to supply the .wasm bytes yourself).
+   * `options` go to Emscripten's module factory
+   * (for example, { locateFile }).
    */
   static async create(factory, options = {}) {
     const M = await factory({ print: () => {}, printErr: () => {}, ...options });

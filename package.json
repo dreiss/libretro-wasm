@@ -1,10 +1,6 @@
 {
   "private": true,
   "type": "module",
-  "scripts": {
-    "format": "prettier --write \"**/*.{js,mjs}\"",
-    "lint": "prettier --check \"**/*.{js,mjs}\" && eslint ."
-  },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.16.0",

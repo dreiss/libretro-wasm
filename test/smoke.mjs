@@ -215,6 +215,70 @@ function measure(audio, sampleRate) {
   return { hz, same, slew, peak: audio.reduce((m, s) => Math.max(m, Math.abs(s)), 0) };
 }
 
+// --- The loader's check of the .wasm ---
+// The loader refuses any .wasm but the one it was built with
+// (frontend/check-wasm.js).
+// It can't reject the module factory's promise:
+// it logs an error to the console instead, and the promise never settles.
+// So this waits for the promise to settle or an error to be logged,
+// then gives the promise a little longer.
+async function tryLoad(factory, options = {}) {
+  const logged = [];
+  const consoleError = console.error;
+  console.error = (...args) => logged.push(args.join(" "));
+  let outcome = "";
+  LibretroCore.create(factory, options).then(
+    () => (outcome = "loaded"),
+    (e) => (outcome = `rejected: ${e?.message ?? e}`),
+  );
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    for (let i = 0; i < 200 && !outcome && !logged.length; i++) await sleep(50);
+    await sleep(200);
+  } finally {
+    console.error = consoleError;
+  }
+  return { outcome: outcome || "still loading", logged: logged.join("\n") };
+}
+const refused = (r, message) => r.outcome === "still loading" && r.logged.includes(message);
+
+const wasmFile = coreFile.replace(/\.mjs$/, ".wasm");
+const wasm = fs.readFileSync(path.join(dist, wasmFile));
+const changed = Uint8Array.from(wasm);
+changed[changed.length >> 1] ^= 1;
+const tampered = fs.mkdtempSync(path.join(os.tmpdir(), "libretro-wasm-test-"));
+try {
+  fs.copyFileSync(path.join(dist, coreFile), path.join(tampered, coreFile));
+  fs.writeFileSync(path.join(tampered, wasmFile), changed);
+  const { default: createTampered } = await import(
+    pathToFileURL(path.join(tampered, coreFile)).href
+  );
+  let r = await tryLoad(createTampered);
+  check(
+    refused(r, `has SHA-256 ${sha(changed)}, but this loader was built for ${sha(wasm)}`),
+    `the loader refuses a .wasm with one bit changed (${r.outcome}; ${r.logged || "nothing logged"})`,
+  );
+  // A caller's own instantiateWasm supplies the bytes instead, and checks them itself.
+  r = await tryLoad(createTampered, {
+    instantiateWasm(imports, receiveInstance) {
+      WebAssembly.instantiate(wasm, imports).then((result) => receiveInstance(result.instance));
+      return {};
+    },
+  });
+  check(r.outcome === "loaded", `a caller's own instantiateWasm replaces the check (${r.outcome})`);
+} finally {
+  fs.rmSync(tampered, { recursive: true, force: true });
+}
+// Without crypto.subtle (as in a browser page that isn't a secure context), it refuses to load.
+const cryptoProperty = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
+const noCrypto = await tryLoad(createCore);
+Object.defineProperty(globalThis, "crypto", cryptoProperty);
+check(
+  refused(noCrypto, "crypto.subtle is missing"),
+  `the loader refuses to load without crypto.subtle (${noCrypto.outcome})`,
+);
+
 // --- The API, with no input ---
 const a = await boot();
 for (let i = 0; i < 120; i++) a.run(0);

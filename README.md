@@ -120,6 +120,18 @@ const state = core.serialize();
 
 To serve the module from another origin, the host must send CORS headers
 (`Access-Control-Allow-Origin`).
+
+The `.mjs` has its `.wasm`'s SHA-256 built in,
+and refuses to run any other `.wasm`,
+so pinning the `.mjs` (for example, by its hash) pins the `.wasm` too.
+When the check fails,
+the loader logs why to the console,
+and the module never finishes loading.
+The check needs `crypto.subtle`,
+which browsers only provide to secure contexts (HTTPS or localhost pages),
+so elsewhere, the check always fails.
+Passing your own `instantiateWasm` option skips the check,
+leaving the bytes to you.
 Emscripten's loader resolves paths against `import.meta.url`,
 so if you import the `.mjs` from a `blob:` URL,
 replace `import.meta.url` in its text with its real URL first.

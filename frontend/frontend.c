@@ -157,7 +157,7 @@ static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, un
   if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
     return (int16_t)buttons;
   }
-  return (buttons >> id) & 1;
+  return (int16_t)((buttons >> id) & 1);
 }
 
 EMSCRIPTEN_KEEPALIVE int fe_init(void) {

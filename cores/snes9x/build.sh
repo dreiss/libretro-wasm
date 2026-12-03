@@ -40,6 +40,7 @@ em++ -O3 "$C/frontend.o" "$C/libsnes9x_core.a" \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createCore \
   -sENVIRONMENT=web,node -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0 \
   -sEXPORTED_FUNCTIONS="$EXPORTS" -sEXPORTED_RUNTIME_METHODS='["HEAPU8"]' \
+  --pre-js "$ROOT/frontend/check-wasm.js" \
   -o "$DIST/snes9x_core.mjs"
 cp "$C/snes9x/LICENSE" "$DIST/LICENSE.snes9x"
-(cd "$DIST" && sha256sum snes9x_core.mjs snes9x_core.wasm > SHA256SUMS && cat SHA256SUMS)
+"$ROOT/frontend/finish-dist.sh" "$DIST" snes9x

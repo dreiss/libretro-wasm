@@ -215,6 +215,54 @@ function measure(audio, sampleRate) {
   return { hz, same, slew, peak: audio.reduce((m, s) => Math.max(m, Math.abs(s)), 0) };
 }
 
+// --- The loader's check of the .wasm ---
+// The loader refuses any .wasm but the one it was built with
+// (frontend/check-wasm.js).
+const loadError = async (factory, options = {}) => {
+  try {
+    await LibretroCore.create(factory, options);
+    return "";
+  } catch (e) {
+    return String(e?.message ?? e);
+  }
+};
+const wasmFile = coreFile.replace(/\.mjs$/, ".wasm");
+const wasm = fs.readFileSync(path.join(dist, wasmFile));
+const changed = Uint8Array.from(wasm);
+changed[changed.length >> 1] ^= 1;
+const tampered = fs.mkdtempSync(path.join(os.tmpdir(), "libretro-wasm-test-"));
+try {
+  fs.copyFileSync(path.join(dist, coreFile), path.join(tampered, coreFile));
+  fs.writeFileSync(path.join(tampered, wasmFile), changed);
+  const { default: createTampered } = await import(
+    pathToFileURL(path.join(tampered, coreFile)).href
+  );
+  let e = await loadError(createTampered);
+  check(
+    e.includes(`has SHA-256 ${sha(changed)}, but this loader was built for ${sha(wasm)}`),
+    `the loader refuses a .wasm with one bit changed${e ? "" : ": it loaded"} (${e})`,
+  );
+  // A caller's own instantiateWasm supplies the bytes instead, and checks them itself.
+  e = await loadError(createTampered, {
+    instantiateWasm(imports, receiveInstance) {
+      WebAssembly.instantiate(wasm, imports).then((r) => receiveInstance(r.instance));
+      return {};
+    },
+  });
+  check(e === "", `a caller's own instantiateWasm replaces the check${e ? `: ${e}` : ""}`);
+} finally {
+  fs.rmSync(tampered, { recursive: true, force: true });
+}
+// Without crypto.subtle (as in a browser page that isn't a secure context), it refuses to load.
+const cryptoProperty = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
+const noCrypto = await loadError(createCore);
+Object.defineProperty(globalThis, "crypto", cryptoProperty);
+check(
+  noCrypto.includes("crypto.subtle is missing"),
+  `the loader refuses to load without crypto.subtle${noCrypto ? "" : ": it loaded"}`,
+);
+
 // --- The API, with no input ---
 const a = await boot();
 for (let i = 0; i < 120; i++) a.run(0);

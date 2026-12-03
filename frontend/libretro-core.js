@@ -27,7 +27,8 @@ export const RetroPad = Object.freeze({
 /** retro_get_memory_data ids. */
 export const Memory = Object.freeze({ SAVE_RAM: 0, RTC: 1, SYSTEM_RAM: 2, VIDEO_RAM: 3 });
 
-const PIXEL_RGB565 = 2, PIXEL_XRGB8888 = 1;
+const PIXEL_RGB565 = 2;
+const PIXEL_XRGB8888 = 1;
 
 export class LibretroCore {
   /**
@@ -55,41 +56,68 @@ export class LibretroCore {
   }
 
   /** Run exactly one frame with the given RetroPad bit mask held. */
-  run(buttons = 0) { this.M._fe_run(buttons >>> 0); }
+  run(buttons = 0) {
+    this.M._fe_run(buttons >>> 0);
+  }
 
-  reset() { this.M._fe_reset(); }
+  reset() {
+    this.M._fe_reset();
+  }
 
   /** Live view of a core memory region (e.g. Memory.SAVE_RAM), or null. */
   memory(id) {
-    const p = this.M._fe_memory(id), n = this.M._fe_memory_size(id);
+    const p = this.M._fe_memory(id);
+    const n = this.M._fe_memory_size(id);
     return p && n ? this.M.HEAPU8.subarray(p, p + n) : null;
   }
 
-  get fps() { return this.M._fe_fps(); }
-  get sampleRate() { return this.M._fe_sample_rate(); }
-  get framesRun() { return this.M._fe_frames_run(); }
+  get fps() {
+    return this.M._fe_fps();
+  }
+  get sampleRate() {
+    return this.M._fe_sample_rate();
+  }
+  get framesRun() {
+    return this.M._fe_frames_run();
+  }
 
   /**
    * The last frame as RGBA bytes (written to `out` if given,
    * which must hold width * height * 4 bytes).
    */
   frameRGBA(out) {
-    const M = this.M, w = M._fe_frame_width(), h = M._fe_frame_height(), pitch = M._fe_frame_pitch();
+    const M = this.M;
+    const w = M._fe_frame_width();
+    const h = M._fe_frame_height();
+    const pitch = M._fe_frame_pitch();
     if (!w || !h) return null;
     const data = out || new Uint8Array(w * h * 4);
     const dst = new Uint32Array(data.buffer, data.byteOffset, w * h);
     const base = M._fe_frame();
     if (M._fe_pixel_format() === PIXEL_RGB565) {
-      const src = new Uint16Array(M.HEAPU8.buffer, base, (pitch * h) / 2), row = pitch / 2;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const c = src[y * row + x], r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
-        dst[y * w + x] = 0xff000000 | (((b << 3) | (b >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 3) | (r >> 2));
+      const src = new Uint16Array(M.HEAPU8.buffer, base, (pitch * h) / 2);
+      const row = pitch / 2;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const c = src[y * row + x];
+          const r = (c >> 11) & 31;
+          const g = (c >> 5) & 63;
+          const b = c & 31;
+          dst[y * w + x] =
+            0xff000000 |
+            (((b << 3) | (b >> 2)) << 16) |
+            (((g << 2) | (g >> 4)) << 8) |
+            ((r << 3) | (r >> 2));
+        }
       }
     } else if (M._fe_pixel_format() === PIXEL_XRGB8888) {
-      const src = new Uint32Array(M.HEAPU8.buffer, base, (pitch * h) / 4), row = pitch / 4;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const c = src[y * row + x];
-        dst[y * w + x] = 0xff000000 | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff);
+      const src = new Uint32Array(M.HEAPU8.buffer, base, (pitch * h) / 4);
+      const row = pitch / 4;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const c = src[y * row + x];
+          dst[y * w + x] = 0xff000000 | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff);
+        }
       }
     } else {
       throw new Error(`unsupported pixel format ${M._fe_pixel_format()}`);
@@ -99,23 +127,34 @@ export class LibretroCore {
 
   /** The last frame's audio: a copy, interleaved stereo int16 at sampleRate. */
   audio() {
-    return new Int16Array(this.M.HEAPU8.buffer, this.M._fe_audio(), this.M._fe_audio_count()).slice();
+    return new Int16Array(
+      this.M.HEAPU8.buffer,
+      this.M._fe_audio(),
+      this.M._fe_audio_count(),
+    ).slice();
   }
 
   /** Save state as bytes. */
   serialize() {
-    const M = this.M, n = M._fe_serialize_size(), p = M._malloc(n);
+    const M = this.M;
+    const n = M._fe_serialize_size();
+    const p = M._malloc(n);
     try {
       if (!M._fe_serialize(p, n)) throw new Error("retro_serialize failed");
       return M.HEAPU8.slice(p, p + n);
-    } finally { M._free(p); }
+    } finally {
+      M._free(p);
+    }
   }
 
   unserialize(state) {
-    const M = this.M, p = M._malloc(state.length);
+    const M = this.M;
+    const p = M._malloc(state.length);
     try {
       M.HEAPU8.set(state, p);
       if (!M._fe_unserialize(p, state.length)) throw new Error("retro_unserialize failed");
-    } finally { M._free(p); }
+    } finally {
+      M._free(p);
+    }
   }
 }

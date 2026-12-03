@@ -26,9 +26,14 @@ function assemble(dir, cfg, ext) {
   const src = path.join(testDir, dir);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "libretro-wasm-test-"));
   try {
-    execFileSync("ca65", ["-o", path.join(tmp, "test.o"), path.join(src, "test.s")], { stdio: "inherit" });
-    execFileSync("ld65", ["-C", path.join(src, cfg), "-o", path.join(tmp, `test.${ext}`), path.join(tmp, "test.o")],
-                 { stdio: "inherit" });
+    execFileSync("ca65", ["-o", path.join(tmp, "test.o"), path.join(src, "test.s")], {
+      stdio: "inherit",
+    });
+    execFileSync(
+      "ld65",
+      ["-C", path.join(src, cfg), "-o", path.join(tmp, `test.${ext}`), path.join(tmp, "test.o")],
+      { stdio: "inherit" },
+    );
     return new Uint8Array(fs.readFileSync(path.join(tmp, `test.${ext}`)));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -55,8 +60,9 @@ const systems = {
     },
     romSize: 0x8000,
     ramSize: 0x20000,
-    fps: 60.0988,                 // NTSC
-    width: 256, height: 224,
+    fps: 60.0988, // NTSC
+    width: 256,
+    height: 224,
     // The first frame is spent starting up, before frame interrupts are on.
     startupFrames: 1,
     joy: (ram) => ram[0x10] | (ram[0x11] << 8),
@@ -64,9 +70,24 @@ const systems = {
     colorButtons: [A, X, Y],
     expected(buttons) {
       // The joypad word the SNES reads ($4218): B Y Sel Start Up Down Left Right A X L R 0 0 0 0
-      const order = ["B", "Y", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT", "A", "X", "L", "R"];
+      const order = [
+        "B",
+        "Y",
+        "SELECT",
+        "START",
+        "UP",
+        "DOWN",
+        "LEFT",
+        "RIGHT",
+        "A",
+        "X",
+        "L",
+        "R",
+      ];
       let joy = 0;
-      order.forEach((name, i) => { if (buttons & RetroPad[name]) joy |= 0x8000 >> i; });
+      order.forEach((name, i) => {
+        if (buttons & RetroPad[name]) joy |= 0x8000 >> i;
+      });
       // A adds full red, X full green, and Y full blue.
       const color = [buttons & A ? 255 : 0, buttons & X ? 255 : 0, buttons & Y ? 255 : 0];
       const tone = buttons & B ? (buttons & UP ? 4000 : 2000) : 0;
@@ -83,11 +104,12 @@ const systems = {
   },
   nes: {
     rom: () => assemble("rom_nes", "nrom.cfg", "nes"),
-    romSize: 16 + 0x4000 + 0x2000,   // iNES header, PRG ROM, CHR ROM
+    romSize: 16 + 0x4000 + 0x2000, // iNES header, PRG ROM, CHR ROM
     ramSize: 0x800,
-    fps: 60.0998,                 // NTSC
+    fps: 60.0998, // NTSC
     // 240 lines, less the 8 at the top and bottom that FCEUmm crops by default.
-    width: 256, height: 224,
+    width: 256,
+    height: 224,
     // The first four frames are spent starting up
     // (mostly waiting for the PPU to warm up), before frame interrupts are on.
     startupFrames: 4,
@@ -98,14 +120,25 @@ const systems = {
       // The joypad byte the NES reads ($4016), first bit highest: A B Select Start Up Down Left Right
       const order = ["A", "B", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT"];
       let joy = 0;
-      order.forEach((name, i) => { if (buttons & RetroPad[name]) joy |= 0x80 >> i; });
+      order.forEach((name, i) => {
+        if (buttons & RetroPad[name]) joy |= 0x80 >> i;
+      });
       // Palette entries $0F, $16, $1A, $28, $12, $14, $1C, and $30
       // (black, red, green, yellow, blue, magenta, cyan, white)
       // for A (1), Select (2), and Start (4),
       // in FCEUmm's default palette (src/palettes/palettes.h).
-      const colors = [[0, 0, 0], [219, 40, 0], [0, 170, 0], [243, 190, 60],
-                      [32, 56, 239], [190, 0, 190], [0, 130, 138], [255, 255, 255]];
-      const color = colors[(buttons & A ? 1 : 0) | (buttons & SELECT ? 2 : 0) | (buttons & START ? 4 : 0)];
+      const colors = [
+        [0, 0, 0],
+        [219, 40, 0],
+        [0, 170, 0],
+        [243, 190, 60],
+        [32, 56, 239],
+        [190, 0, 190],
+        [0, 130, 138],
+        [255, 255, 255],
+      ];
+      const color =
+        colors[(buttons & A ? 1 : 0) | (buttons & SELECT ? 2 : 0) | (buttons & START ? 4 : 0)];
       // Pulse wave: 16 steps of (period + 1) cycles of the 1.789773 MHz CPU.
       const tone = buttons & B ? 236.25e6 / 11 / 12 / (16 * (buttons & UP ? 28 : 56)) : 0;
       return { joy, color, tone };
@@ -131,7 +164,13 @@ const sys = systems[coreSystems[coreName]];
 const { default: createCore } = await import(pathToFileURL(path.resolve(dist, coreFile)).href);
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");
-const check = (ok, what) => { if (!ok) { console.error(`FAIL: ${what}`); process.exit(1); } console.log(`ok: ${what}`); };
+const check = (ok, what) => {
+  if (!ok) {
+    console.error(`FAIL: ${what}`);
+    process.exit(1);
+  }
+  console.log(`ok: ${what}`);
+};
 const kib = (n) => `${n / 1024} KiB`;
 
 const rom = sys.rom();
@@ -148,7 +187,8 @@ async function boot() {
 function frameIs(f, color) {
   for (let y = 0; y < f.height; y++) {
     for (let x = 0; x < f.width; x++) {
-      const c = x >= 64 && x <= 191 ? color : [0, 0, 0], i = (y * f.width + x) * 4;
+      const c = x >= 64 && x <= 191 ? color : [0, 0, 0];
+      const i = (y * f.width + x) * 4;
       if (f.data[i] !== c[0] || f.data[i + 1] !== c[1] || f.data[i + 2] !== c[2]) {
         return `(${f.data.subarray(i, i + 3).join(",")}) at ${x},${y}`;
       }
@@ -170,7 +210,8 @@ function measure(audio, sampleRate) {
   }
   let same = true;
   for (let i = 0; i < audio.length; i += 2) if (audio[i] !== audio[i + 1]) same = false;
-  const hz = rising.length > 2 ? (rising.length - 1) * sampleRate / (rising.at(-1) - rising[0]) : 0;
+  const hz =
+    rising.length > 2 ? ((rising.length - 1) * sampleRate) / (rising.at(-1) - rising[0]) : 0;
   return { hz, same, slew, peak: audio.reduce((m, s) => Math.max(m, Math.abs(s)), 0) };
 }
 
@@ -183,10 +224,19 @@ check(ram && ram.length === sys.ramSize, `work RAM is ${kib(sys.ramSize)} (${ram
 check(a.framesRun === 120, "120 frames run");
 check(Math.abs(a.fps - sys.fps) < 0.01, `NTSC frame rate (${a.fps.toFixed(4)})`);
 const f0 = a.frameRGBA();
-check(f0 && f0.width === sys.width && f0.height === sys.height, `frame size ${f0 && f0.width}x${f0 && f0.height}`);
-check(a.audio().length > 0 && a.sampleRate > 0, `audio: ${a.audio().length / 2} frames at ${a.sampleRate} Hz`);
+check(
+  f0 && f0.width === sys.width && f0.height === sys.height,
+  `frame size ${f0 && f0.width}x${f0 && f0.height}`,
+);
+check(
+  a.audio().length > 0 && a.sampleRate > 0,
+  `audio: ${a.audio().length / 2} frames at ${a.sampleRate} Hz`,
+);
 const counted = 120 - sys.startupFrames;
-check(word(0x12) === counted, `the test program counted ${counted} frames (RAM $12 = ${word(0x12)})`);
+check(
+  word(0x12) === counted,
+  `the test program counted ${counted} frames (RAM $12 = ${word(0x12)})`,
+);
 
 // --- Input: memory, video, and audio ---
 // Each step holds `buttons` for `frames` frames.
@@ -210,9 +260,13 @@ const steps = [
   { buttons: UP, frames: 3 },
   { buttons: 0, frames: sys.silence.exactFrom },
 ];
-let frames = word(0x12), presses = word(0x14), prev = 0, sinceRelease = 99;
+let frames = word(0x12);
+let presses = word(0x14);
+let prev = 0;
+let sinceRelease = 99;
 for (const { buttons, frames: n } of steps) {
-  const want = sys.expected(buttons), name = `buttons ${buttons.toString(16).padStart(3, "0")}`;
+  const want = sys.expected(buttons);
+  const name = `buttons ${buttons.toString(16).padStart(3, "0")}`;
   const problems = new Set();
   let tones = [];
   for (let i = 0; i < n; i++) {
@@ -221,7 +275,8 @@ for (const { buttons, frames: n } of steps) {
     if (buttons & B && !(prev & B)) presses++;
     sinceRelease = buttons & B ? 0 : prev & B ? 1 : sinceRelease + 1;
     prev = buttons;
-    if (sys.joy(ram) !== want.joy) problems.add(`joypad bits $${sys.joy(ram).toString(16)}, not $${want.joy.toString(16)}`);
+    if (sys.joy(ram) !== want.joy)
+      problems.add(`joypad bits $${sys.joy(ram).toString(16)}, not $${want.joy.toString(16)}`);
     if (word(0x12) !== frames) problems.add(`frame counter ${word(0x12)}, not ${frames}`);
     if (word(0x14) !== presses) problems.add(`B presses ${word(0x14)}, not ${presses}`);
     const bad = frameIs(a.frameRGBA(), want.color);
@@ -229,7 +284,8 @@ for (const { buttons, frames: n } of steps) {
     const m = measure(a.audio(), a.sampleRate);
     if (want.tone && i > 0) {
       tones.push(m.hz);
-      if (Math.abs(m.hz - want.tone) > want.tone * 0.03) problems.add(`tone ${m.hz.toFixed(0)} Hz, not ${want.tone.toFixed(0)}`);
+      if (Math.abs(m.hz - want.tone) > want.tone * 0.03)
+        problems.add(`tone ${m.hz.toFixed(0)} Hz, not ${want.tone.toFixed(0)}`);
       if (m.peak < sys.minPeak) problems.add(`tone peak ${m.peak}`);
       if (!m.same) problems.add("left and right channels differ");
     } else if (!want.tone && sinceRelease >= sys.silence.exactFrom && m.peak !== 0) {
@@ -238,10 +294,14 @@ for (const { buttons, frames: n } of steps) {
       problems.add(`sound (changing by up to ${m.slew} per sample) with B up`);
     }
   }
-  const sound = tones.length ? `${(tones.reduce((s, t) => s + t, 0) / tones.length).toFixed(0)} Hz tone` : "silent";
-  check(problems.size === 0,
-        `${name}: joypad $${want.joy.toString(16).padStart(sys.joyDigits, "0")}, color (${want.color.join(",")}), ${sound}` +
-        (problems.size ? `: ${[...problems].join("; ")}` : ""));
+  const sound = tones.length
+    ? `${(tones.reduce((s, t) => s + t, 0) / tones.length).toFixed(0)} Hz tone`
+    : "silent";
+  check(
+    problems.size === 0,
+    `${name}: joypad $${want.joy.toString(16).padStart(sys.joyDigits, "0")}, color (${want.color.join(",")}), ${sound}` +
+      (problems.size ? `: ${[...problems].join("; ")}` : ""),
+  );
 }
 
 // --- Determinism and save states ---
@@ -255,9 +315,13 @@ async function scripted() {
   }
   return { core, avHash: h.digest("hex") };
 }
-const s1 = await scripted(), s2 = await scripted();
-check(sha(s1.core.memory(Memory.SYSTEM_RAM)) === sha(s2.core.memory(Memory.SYSTEM_RAM)) && s1.avHash === s2.avHash,
-      "two fresh instances agree after 180 frames of input (memory, video, and audio)");
+const s1 = await scripted();
+const s2 = await scripted();
+check(
+  sha(s1.core.memory(Memory.SYSTEM_RAM)) === sha(s2.core.memory(Memory.SYSTEM_RAM)) &&
+    s1.avHash === s2.avHash,
+  "two fresh instances agree after 180 frames of input (memory, video, and audio)",
+);
 
 // Audio is compared from frame `stateSkipsAudio` on (see `systems`).
 function play(core) {
@@ -272,6 +336,8 @@ function play(core) {
 const state = s1.core.serialize();
 const after = play(s1.core);
 s1.core.unserialize(state);
-check(play(s1.core) === after,
-      `save state restores exactly (memory, video, and audio${sys.stateSkipsAudio ? " after the first frame" : ""})`);
+check(
+  play(s1.core) === after,
+  `save state restores exactly (memory, video, and audio${sys.stateSkipsAudio ? " after the first frame" : ""})`,
+);
 console.log("work RAM SHA-256 after the scripted input:", sha(s2.core.memory(Memory.SYSTEM_RAM)));

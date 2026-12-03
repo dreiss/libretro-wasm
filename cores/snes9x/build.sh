@@ -8,6 +8,7 @@
 # (ES module, default export: the module factory),
 # snes9x_core.wasm, LICENSE.snes9x (snes9x's license,
 # which must accompany any distribution of the binaries),
+# libretro-core.js and LICENSE (the JavaScript wrapper and its license),
 # and SHA256SUMS. Tools and sources are cached in build/
 # (override with LIBRETRO_WASM_CACHE).
 set -euo pipefail

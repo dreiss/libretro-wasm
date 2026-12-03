@@ -1,5 +1,6 @@
 // Smoke test for a built core: node test/smoke.mjs dist/<core>
-// (dist/snes9x or dist/fceumm).
+// (dist/snes9x or dist/fceumm),
+// through the copy of the wrapper (libretro-core.js) published with it.
 //
 // Assembles a small test program for the core's system
 // (test/rom_snes/test.s or test/rom_nes/test.s, no game data)
@@ -16,7 +17,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { LibretroCore, Memory, RetroPad } from "../frontend/libretro-core.js";
+
+// The core's directory, with its own copy of the wrapper.
+const dist = process.argv[2] || "dist/snes9x";
+const { LibretroCore, Memory, RetroPad } = await import(
+  pathToFileURL(path.resolve(dist, "libretro-core.js")).href
+);
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const { A, B, X, Y, SELECT, START, UP } = RetroPad;
@@ -156,7 +162,6 @@ const systems = {
 };
 const coreSystems = { snes9x: "snes", fceumm: "nes" };
 
-const dist = process.argv[2] || "dist/snes9x";
 const coreFile = fs.readdirSync(dist).find((f) => f.endsWith("_core.mjs"));
 const coreName = coreFile && coreFile.slice(0, -"_core.mjs".length);
 if (!coreSystems[coreName]) throw new Error(`no core this test knows in ${dist}`);

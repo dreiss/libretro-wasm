@@ -1,7 +1,7 @@
 // Wrapper around a core built with frontend/frontend.c.
 //
 //   import createCore from "./snes9x_core.mjs";
-//   const core = await LibretroCore.create(createCore, { wasmBinary });
+//   const core = await LibretroCore.create(createCore, { wasmBinary, coreOptions: { key: "value" } });
 //   core.load(romBytes);
 //   core.run(RetroPad.A | RetroPad.RIGHT);   // one frame
 //   core.frameRGBA(); core.audio(); core.memory(Memory.SYSTEM_RAM);
@@ -31,13 +31,17 @@ const PIXEL_RGB565 = 2, PIXEL_XRGB8888 = 1;
 
 export class LibretroCore {
   /**
-   * `factory` is the module's default export;
-   * `options` go to Emscripten
+   * `factory` is the module's default export.
+   * `options.coreOptions` ({ key: value }) sets core options
+   * (see setOption()); the other `options` go to Emscripten
    * (e.g. { wasmBinary } to supply the .wasm bytes yourself).
    */
   static async create(factory, options = {}) {
-    const M = await factory({ print: () => {}, printErr: () => {}, ...options });
-    return new LibretroCore(M);
+    const { coreOptions = {}, ...emscripten } = options;
+    const M = await factory({ print: () => {}, printErr: () => {}, ...emscripten });
+    const core = new LibretroCore(M);
+    for (const [key, value] of Object.entries(coreOptions)) core.setOption(key, value);
+    return core;
   }
 
   constructor(M) {
@@ -58,6 +62,48 @@ export class LibretroCore {
   run(buttons = 0) { this.M._fe_run(buttons >>> 0); }
 
   reset() { this.M._fe_reset(); }
+
+  /**
+   * The core options the core declares, as
+   * { key: { value, default, values } }, `values` listing every allowed value.
+   */
+  options() {
+    const M = this.M, out = {};
+    for (let i = 0; i < M._fe_option_count(); i++) {
+      const values = this.#string(M._fe_option_values(i)).split("|");
+      out[this.#string(M._fe_option_key(i))] = { value: this.#string(M._fe_option_value(i)), default: values[0], values };
+    }
+    return out;
+  }
+
+  /**
+   * Set a core option (a key and value from options()).
+   * Before load(), it applies to the game when it loads;
+   * during a game, the core picks it up at the start of the next run().
+   * Throws for an option the core doesn't declare or a value it doesn't list.
+   * (fceumm declares a game's dip switches only once that game is loaded.)
+   */
+  setOption(key, value) {
+    const M = this.M, k = this.#cString(key), v = this.#cString(String(value));
+    try {
+      if (M._fe_set_option(k, v)) return;
+    } finally { M._free(k); M._free(v); }
+    const option = this.options()[key];
+    throw new Error(option ? `core option ${key}: "${value}" is not one of ${option.values.map((x) => `"${x}"`).join(", ")}`
+                           : `core option ${key} is not declared by the core`);
+  }
+
+  #cString(s) {
+    const bytes = new TextEncoder().encode(s), p = this.M._malloc(bytes.length + 1);
+    this.M.HEAPU8.set(bytes, p);
+    this.M.HEAPU8[p + bytes.length] = 0;
+    return p;
+  }
+
+  #string(p) {
+    const heap = this.M.HEAPU8;
+    return new TextDecoder().decode(heap.subarray(p, heap.indexOf(0, p)));
+  }
 
   /** Live view of a core memory region (e.g. Memory.SAVE_RAM), or null. */
   memory(id) {

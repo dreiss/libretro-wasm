@@ -120,9 +120,6 @@ const state = core.serialize();
 
 To serve the module from another origin, the host must send CORS headers
 (`Access-Control-Allow-Origin`).
-To check the files before running them, fetch both, verify their hashes,
-and pass the `.wasm` bytes in:
-`LibretroCore.create(createCore, { wasmBinary })`.
 Emscripten's loader resolves paths against `import.meta.url`,
 so if you import the `.mjs` from a `blob:` URL,
 replace `import.meta.url` in its text with its real URL first.

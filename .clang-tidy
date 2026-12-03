@@ -1,0 +1,8 @@
+Checks: |
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  clang-analyzer-*,
+  # Its only advice is to use memcpy_s or other C11 Annex K functions that Emscripten's libc lacks.
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+WarningsAsErrors: 'bugprone-*,clang-analyzer-*'

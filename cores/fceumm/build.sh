@@ -10,7 +10,8 @@
 # which must accompany any distribution of the binaries),
 # fceumm-src.tar.gz (FCEUmm's source at the pinned commit,
 # to go with the binaries as the GPL asks),
-# and SHA256SUMS (of the binaries). Tools and sources are cached in build/
+# libretro-core.js and LICENSE (the JavaScript wrapper and its license),
+# and SHA256SUMS (of the binaries and the wrapper). Tools and sources are cached in build/
 # (override with LIBRETRO_WASM_CACHE).
 set -euo pipefail
 

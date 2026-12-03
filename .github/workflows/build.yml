@@ -50,6 +50,8 @@ jobs:
 
   # One release holds every core's files.
   # Their SHA256SUMS are combined into one.
+  # The files every core has (libretro-core.js and LICENSE) must be identical,
+  # and are released once.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [core, javascript]
@@ -67,9 +69,15 @@ jobs:
           mkdir release
           for core in snes9x fceumm; do
             (cd "dist/$core" && sha256sum -c SHA256SUMS)
-            cat "dist/$core/SHA256SUMS" >> release/SHA256SUMS
-            find "dist/$core" -type f ! -name SHA256SUMS -exec cp {} release/ \;
+            cat "dist/$core/SHA256SUMS" >> sums
+            for file in "dist/$core"/*; do
+              name="$(basename "$file")"
+              if [ "$name" = SHA256SUMS ]; then continue; fi
+              if [ -e "release/$name" ]; then cmp "$file" "release/$name"; else cp "$file" release/; fi
+            done
           done
+          awk '!seen[$0]++' sums > release/SHA256SUMS
+          (cd release && sha256sum -c SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" release/* -R "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" \
-            --notes "libretro cores (snes9x and FCEUmm) as standalone WebAssembly modules. SHA-256 sums of the binaries in SHA256SUMS. Each core's license (LICENSE.snes9x, LICENSE.fceumm) applies to its binaries. FCEUmm is under the GNU GPL v2: fceumm-src.tar.gz is its source, and the source code of this tag holds the frontend and build script linked with it."
+            --notes "libretro cores (snes9x and FCEUmm) as standalone WebAssembly modules, with libretro-core.js, a JavaScript wrapper for them. SHA-256 sums of the binaries and the wrapper in SHA256SUMS. Each core's license (LICENSE.snes9x, LICENSE.fceumm) applies to its binaries. LICENSE (MIT) covers the wrapper and the frontend linked into each binary. FCEUmm is under the GNU GPL v2: fceumm-src.tar.gz is its source, and the source code of this tag holds the frontend and build script linked with it."

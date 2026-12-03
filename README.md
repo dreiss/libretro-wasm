@@ -53,7 +53,9 @@ These are [just](https://just.systems/) recipes; `just` lists them all.
 | `<core>_core.wasm` | the core and frontend |
 | `LICENSE.<core>` | the core's license; it applies to the binaries |
 | `fceumm-src.tar.gz` | (fceumm only) FCEUmm's source at the pinned commit |
-| `SHA256SUMS` | of the `.mjs` and `.wasm` |
+| `libretro-core.js` | the JavaScript wrapper (a copy of `frontend/libretro-core.js`) |
+| `LICENSE` | this repository's license, for the wrapper and the frontend |
+| `SHA256SUMS` | of the `.mjs`, `.wasm`, and `libretro-core.js` |
 
 The smoke test assembles a small test program for the core's system
 (`test/rom_snes/test.s` or `test/rom_nes/test.s`, no game data)
@@ -107,7 +109,7 @@ just check        # check formatting and lint (clang-tidy needs a core built fir
 
 ```js
 import createCore from "./snes9x_core.mjs";   // or "./fceumm_core.mjs"
-import { LibretroCore, RetroPad, Memory } from "./frontend/libretro-core.js";
+import { LibretroCore, RetroPad, Memory } from "./libretro-core.js";
 
 const core = await LibretroCore.create(createCore);
 core.load(romBytes);                     // Uint8Array
@@ -117,6 +119,10 @@ const samples = core.audio();            // Int16Array, interleaved stereo at co
 const wram = core.memory(Memory.SYSTEM_RAM);
 const state = core.serialize();
 ```
+
+Use the `libretro-core.js` published with the core:
+it calls the module's `fe_*` functions,
+which can change from one release to the next.
 
 To serve the module from another origin, the host must send CORS headers
 (`Access-Control-Allow-Origin`).
@@ -161,7 +167,8 @@ or an entry in FCEUmm's database; otherwise it runs as NTSC.
 
 ## Licenses
 
-This repository's own files are under the MIT license (see `LICENSE`).
+This repository's own files are under the MIT license (see `LICENSE`),
+which releases include for the wrapper and the frontend.
 
 The cores keep their own licenses.
 Because each built `.wasm` contains its core,

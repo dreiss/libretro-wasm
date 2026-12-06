@@ -93,7 +93,7 @@ run the `pages` workflow by hand after a release
 (Actions tab > pages > Run workflow).
 It publishes every release's files at
 `https://dreiss.github.io/libretro-wasm/<tag>/`
-(for example `v0.2.0/`):
+(for example `v0.0.2/`):
 `libretro-core.js` and `LICENSE` there,
 and each core's files in `<core>/` below it,
 each directory with its own `SHA256SUMS`.

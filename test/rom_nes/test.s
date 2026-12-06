@@ -4,6 +4,7 @@
 ;
 ; Every frame, during vblank, it:
 ;   - stores the joypad byte (read from $4016) at $0010,
+;     and controller 2's (read from $4017) at $0018,
 ;     counts frames at $0012 and new presses of B at $0014;
 ;   - sets the backdrop color, from a table indexed by
 ;     A (1), Select (2), and Start (4):
@@ -22,6 +23,7 @@ joy     = $10   ; byte: joypad bits as read from $4016
 frames  = $12   ; word: frames since start
 presses = $14   ; word: new presses of B
 prev    = $16   ; byte: last frame's joypad bits
+joy2    = $18   ; byte: controller 2's joypad bits as read from $4017
 
 ; Joypad bits, in the order they are read: A B Select Start Up Down Left Right
 JOY_A      = $80
@@ -134,7 +136,7 @@ nmi:
   tya
   pha
 
-  ; Read the joypad: strobe, then 8 bits, A first.
+  ; Read both joypads: strobe, then 8 bits from each, A first.
   lda #$01
   sta $4016
   lda #$00
@@ -143,6 +145,9 @@ nmi:
 : lda $4016
   lsr a
   rol joy
+  lda $4017
+  lsr a
+  rol joy2
   dex
   bne :-
 

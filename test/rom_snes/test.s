@@ -4,6 +4,7 @@
 ;
 ; Every frame, during vblank, it:
 ;   - stores the joypad word ($4218) at $7E0010,
+;     and controller 2's ($421A) at $7E001C,
 ;     counts frames at $7E0012 and new presses of B at $7E0014;
 ;   - sets the backdrop color (the only thing on screen):
 ;     A adds full red, X full green, and Y full blue.
@@ -26,6 +27,7 @@ presses = $14   ; word: new presses of B
 prev    = $16   ; word: last frame's joypad bits
 seq     = $18   ; byte: last sequence number sent to the SPC700
 color   = $1A   ; word: backdrop color (BGR555)
+joy2    = $1C   ; word: controller 2's joypad bits as read from $421A
 
 ; Joypad bits ($4218 word)
 JOY_B  = $8000
@@ -122,6 +124,8 @@ nmi:
   .a16
   lda $4218
   sta joy
+  lda $421A
+  sta joy2
   inc frames
 
   ; Backdrop color from A, X, and Y.

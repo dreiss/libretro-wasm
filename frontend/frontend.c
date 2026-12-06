@@ -5,8 +5,8 @@
  * see frontend/libretro-core.js for a wrapper.
  *
  * One fe_run() is exactly one retro_run().
- * Input is a RetroPad joypad on port 0,
- * given as a bit mask of RETRO_DEVICE_ID_JOYPAD_* ids.
+ * Input is a RetroPad joypad on each of ports 0 and 1 (controllers 1 and 2),
+ * each given as a bit mask of RETRO_DEVICE_ID_JOYPAD_* ids.
  * Every core option keeps its default:
  * the frontend reports the default each option declares.
  */
@@ -18,8 +18,9 @@
 #include "libretro.h"
 #include <emscripten/emscripten.h>
 
-static uint16_t buttons;  /* RetroPad bits, RETRO_DEVICE_ID_JOYPAD_* */
-static const void* frame; /* last frame passed to video refresh */
+#define PORTS 2
+static uint16_t buttons[PORTS]; /* per port: RetroPad bits, RETRO_DEVICE_ID_JOYPAD_* */
+static const void* frame;       /* last frame passed to video refresh */
 static unsigned frame_w, frame_h;
 static size_t frame_pitch;
 static uint32_t frames_run;
@@ -151,13 +152,13 @@ static void input_poll_cb(void) {}
 
 static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
   (void)index;
-  if (port != 0 || device != RETRO_DEVICE_JOYPAD) {
+  if (port >= PORTS || device != RETRO_DEVICE_JOYPAD) {
     return 0;
   }
   if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
-    return (int16_t)buttons;
+    return (int16_t)buttons[port];
   }
-  return (int16_t)((buttons >> id) & 1);
+  return (int16_t)((buttons[port] >> id) & 1);
 }
 
 EMSCRIPTEN_KEEPALIVE int fe_init(void) {
@@ -188,12 +189,16 @@ EMSCRIPTEN_KEEPALIVE int fe_load(const void* rom, size_t size) {
   if (!ok) {
     return 0;
   }
-  retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+  for (unsigned port = 0; port < PORTS; port++) {
+    retro_set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
+  }
   return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE void fe_run(unsigned b) {
-  buttons = (uint16_t)b;
+/* Runs one frame with `b1` held on controller 1 and `b2` on controller 2. */
+EMSCRIPTEN_KEEPALIVE void fe_run(unsigned b1, unsigned b2) {
+  buttons[0] = (uint16_t)b1;
+  buttons[1] = (uint16_t)b2;
   audio_n = 0;
   retro_run();
   frames_run++;

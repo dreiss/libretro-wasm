@@ -4,6 +4,7 @@
 //   const core = await LibretroCore.create(createCore);
 //   core.load(romBytes);
 //   core.run(RetroPad.A | RetroPad.RIGHT);   // one frame
+//   core.run(RetroPad.START, RetroPad.B);    // controller 1 and controller 2
 //   core.frameRGBA(); core.audio(); core.memory(Memory.SYSTEM_RAM);
 //
 // Works in browsers and in Node. Nothing here touches the DOM.
@@ -55,9 +56,12 @@ export class LibretroCore {
     if (!M._fe_load(this.romPtr, rom.length)) throw new Error("retro_load_game failed");
   }
 
-  /** Run exactly one frame with the given RetroPad bit mask held. */
-  run(buttons = 0) {
-    this.M._fe_run(buttons >>> 0);
+  /**
+   * Run exactly one frame with the given RetroPad bit masks held
+   * on controller 1 and controller 2.
+   */
+  run(buttons = 0, buttons2 = 0) {
+    this.M._fe_run(buttons >>> 0, buttons2 >>> 0);
   }
 
   reset() {

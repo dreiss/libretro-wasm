@@ -14,7 +14,8 @@ a full RetroArch-based solution.
 A small C frontend (`frontend/frontend.c`) is linked together with the core
 by Emscripten. JavaScript drives it directly:
 
-- `run(buttons)` runs exactly **one** frame with a RetroPad button mask held,
+- `run(buttons, buttons2)` runs exactly **one** frame
+  with RetroPad button masks held on controllers 1 and 2,
   so input timing is exact (useful for replaying recorded input);
 - each frame's picture and audio samples come straight from the core;
 - the core's memory (work RAM, save RAM) and save states are available.
@@ -71,6 +72,8 @@ Both programs behave alike:
 three buttons pick the color of the middle half of the screen
 (A, X, and Y on the SNES; A, Select, and Start on the NES),
 and B plays a tone of about 2 kHz, or 4 kHz with Up.
+They also record controller 2's buttons in memory,
+so the test checks that both controllers reach the core.
 
 The build is reproducible:
 rebuilding from a clean state, from a checkout at a different path,
@@ -120,6 +123,7 @@ import { LibretroCore, RetroPad, Memory } from "./libretro-core.js";
 const core = await LibretroCore.create(createCore);
 core.load(romBytes);                     // Uint8Array
 core.run(RetroPad.START);                // one frame
+core.run(RetroPad.A, RetroPad.B);        // controller 1 holds A, controller 2 holds B
 const { data, width, height } = core.frameRGBA();  // RGBA bytes
 const samples = core.audio();            // Int16Array, interleaved stereo at core.sampleRate
 const wram = core.memory(Memory.SYSTEM_RAM);

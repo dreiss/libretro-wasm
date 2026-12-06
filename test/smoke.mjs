@@ -49,7 +49,8 @@ function assemble(dir, cfg, ext) {
 // What differs between the systems' test programs.
 // Each stores its joypad bits at $10, a frame counter (word) at $12,
 // and a count of B presses (word) at $14.
-// `joy` reads the joypad bits, and `joyDigits` is how many hex digits they have.
+// `joy` reads the joypad bits, and `joyDigits` is how many hex digits they have;
+// `joy2` reads controller 2's, which the program records but doesn't act on.
 // `colorButtons` are the three buttons that pick the color.
 // `expected(buttons)` is what the program shows for given RetroPad buttons:
 // its joypad bits, the color (RGB) of the middle half of each line,
@@ -72,6 +73,7 @@ const systems = {
     // The first frame is spent starting up, before frame interrupts are on.
     startupFrames: 1,
     joy: (ram) => ram[0x10] | (ram[0x11] << 8),
+    joy2: (ram) => ram[0x1c] | (ram[0x1d] << 8),
     joyDigits: 4,
     colorButtons: [A, X, Y],
     expected(buttons) {
@@ -120,6 +122,7 @@ const systems = {
     // (mostly waiting for the PPU to warm up), before frame interrupts are on.
     startupFrames: 4,
     joy: (ram) => ram[0x10],
+    joy2: (ram) => ram[0x18],
     joyDigits: 2,
     colorButtons: [A, SELECT, START],
     expected(buttons) {
@@ -372,6 +375,43 @@ for (const { buttons, frames: n } of steps) {
       (problems.size ? `: ${[...problems].join("; ")}` : ""),
   );
 }
+
+// --- Controller 2 ---
+// Its buttons reach the core on their own port:
+// the program reads them separately,
+// and controller 1 alone still decides the picture.
+for (const [b1, b2] of [
+  [0, C0 | B],
+  [C1, C2 | UP],
+  [C0 | C2, 0],
+  [0, C0 | C1 | C2],
+]) {
+  const want1 = sys.expected(b1);
+  const want2 = sys.expected(b2);
+  const problems = new Set();
+  for (let i = 0; i < 2; i++) {
+    a.run(b1, b2);
+    if (sys.joy(ram) !== want1.joy)
+      problems.add(
+        `controller 1 bits $${sys.joy(ram).toString(16)}, not $${want1.joy.toString(16)}`,
+      );
+    if (sys.joy2(ram) !== want2.joy)
+      problems.add(
+        `controller 2 bits $${sys.joy2(ram).toString(16)}, not $${want2.joy.toString(16)}`,
+      );
+    const bad = frameIs(a.frameRGBA(), want1.color);
+    if (bad) problems.add(`pixel ${bad}, expected (${want1.color.join(",")})`);
+  }
+  const hex = (n) => n.toString(16).padStart(3, "0");
+  check(
+    problems.size === 0,
+    `buttons ${hex(b1)} and ${hex(b2)}: joypads $${want1.joy.toString(16).padStart(sys.joyDigits, "0")} ` +
+      `and $${want2.joy.toString(16).padStart(sys.joyDigits, "0")}, color (${want1.color.join(",")})` +
+      (problems.size ? `: ${[...problems].join("; ")}` : ""),
+  );
+}
+a.run(0);
+check(sys.joy2(ram) === 0, "controller 2 defaults to no buttons (run(buttons) alone)");
 
 // --- Determinism and save states ---
 async function scripted() {
